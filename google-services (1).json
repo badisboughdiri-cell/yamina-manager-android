@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "15024132444",
+    "project_id": "amina-management",
+    "storage_bucket": "amina-management.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:15024132444:android:7af9af91890eeb423e3199",
+        "android_client_info": {
+          "package_name": "com.gateauxyamina.yamina_manager"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBrG14kPA8a5OJVMzYm0m6JPNRkIY6wspQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
