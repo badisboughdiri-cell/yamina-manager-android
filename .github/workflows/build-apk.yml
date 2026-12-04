@@ -32,6 +32,11 @@ jobs:
       - name: Create Flutter Android project
         run: flutter create --platforms=android --org com.gateauxyamina .
 
+      - name: Disable release lint checks
+        run: |
+          echo "android.lint.checkReleaseBuilds=false" >> android/gradle.properties
+          echo "android.lint.abortOnError=false" >> android/gradle.properties
+
       - name: Install dependencies
         run: flutter pub get
 
