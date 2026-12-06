@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 import 'dart:io';
 
@@ -15,7 +14,6 @@ const uploadPreset = 'yamina_upload';
 const cream = Color(0xFFFAF6F0);
 const brown = Color(0xFF96745B);
 const dark = Color(0xFF44372F);
-const gold = Color(0xFFC49A65);
 const palePink = Color(0xFFF4E5DF);
 
 const categories = [
@@ -58,10 +56,8 @@ class YaminaManagerApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: const Color(0xFFFFFCF8),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 15,
-          ),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(15),
             borderSide: BorderSide.none,
@@ -81,9 +77,7 @@ class YaminaManagerApp extends StatelessWidget {
   }
 }
 
-// --------------------------------------------------
 // AUTHENTICATION
-// --------------------------------------------------
 
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
@@ -93,20 +87,19 @@ class AuthGate extends StatelessWidget {
     return StreamBuilder<User?>(
       stream: auth.authStateChanges(),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return ErrorPage(
+            title: 'Erreur d’authentification',
+            message: snapshot.error.toString(),
+            onRetry: () => auth.signOut(),
+          );
+        }
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const LoadingPage();
         }
-
         final user = snapshot.data;
-
-        if (user == null) {
-          return const LoginPage();
-        }
-
-        return ManagerGate(
-          key: ValueKey(user.uid),
-          user: user,
-        );
+        if (user == null) return const LoginPage();
+        return ManagerGate(key: ValueKey(user.uid), user: user);
       },
     );
   }
@@ -114,18 +107,14 @@ class AuthGate extends StatelessWidget {
 
 class ManagerGate extends StatefulWidget {
   final User user;
-
-  const ManagerGate({
-    super.key,
-    required this.user,
-  });
+  const ManagerGate({super.key, required this.user});
 
   @override
   State<ManagerGate> createState() => _ManagerGateState();
 }
 
 class _ManagerGateState extends State<ManagerGate> {
-  late Future<bool> managerCheck;
+  late Future<DocumentSnapshot<Map<String, dynamic>>> managerCheck;
 
   @override
   void initState() {
@@ -133,38 +122,55 @@ class _ManagerGateState extends State<ManagerGate> {
     managerCheck = checkManager();
   }
 
-  Future<bool> checkManager() async {
-    final doc = await db
+  Future<DocumentSnapshot<Map<String, dynamic>>> checkManager() {
+    debugPrint('YAMINA manager check UID: ${widget.user.uid}');
+    debugPrint('Firebase project: ${Firebase.app().options.projectId}');
+    return db
         .collection('managers')
         .doc(widget.user.uid)
-        .get();
+        .get(const GetOptions(source: Source.server));
+  }
 
-    return doc.exists && doc.data()?['active'] == true;
+  void retry() {
+    setState(() => managerCheck = checkManager());
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<bool>(
+    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       future: managerCheck,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const LoadingPage();
         }
-
         if (snapshot.hasError) {
           return ErrorPage(
-            message: 'Impossible de vérifier les autorisations.',
-            onRetry: () => auth.signOut(),
+            title: 'Erreur Firestore',
+            message: snapshot.error.toString(),
+            onRetry: retry,
           );
         }
-
-        if (snapshot.data != true) {
+        if (!snapshot.hasData || !snapshot.data!.exists) {
           return ErrorPage(
-            message: 'Ce compte n’est pas autorisé à gérer la boutique.',
-            onRetry: () => auth.signOut(),
+            title: 'Document manager introuvable',
+            message: 'Aucun document dans managers avec cet UID :\n'
+                '${widget.user.uid}\n\n'
+                'Vérifiez que le Document ID correspond exactement au UID '
+                'du compte connecté.',
+            onRetry: retry,
           );
         }
 
+        final data = snapshot.data!.data() ?? {};
+        if (data['active'] != true || data['role'] != 'manager') {
+          return ErrorPage(
+            title: 'Compte non autorisé',
+            message: 'Les droits du compte ne sont pas valides.\n'
+                'active = ${data['active']}\n'
+                'role = ${data['role']}',
+            onRetry: retry,
+          );
+        }
         return const DashboardPage();
       },
     );
@@ -177,19 +183,19 @@ class LoadingPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Scaffold(
-      body: Center(
-        child: CircularProgressIndicator(color: brown),
-      ),
+      body: Center(child: CircularProgressIndicator(color: brown)),
     );
   }
 }
 
 class ErrorPage extends StatelessWidget {
+  final String title;
   final String message;
   final VoidCallback onRetry;
 
   const ErrorPage({
     super.key,
+    required this.title,
     required this.message,
     required this.onRetry,
   });
@@ -197,25 +203,33 @@ class ErrorPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: cream,
       body: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.lock_outline,
-                size: 48,
-                color: brown,
-              ),
+              const Icon(Icons.lock_outline, size: 48, color: brown),
               const SizedBox(height: 16),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-              ),
+              Text(title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: dark,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  )),
+              const SizedBox(height: 14),
+              SelectableText(message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: dark)),
               const SizedBox(height: 20),
               FilledButton(
                 onPressed: onRetry,
+                child: const Text('Réessayer'),
+              ),
+              TextButton(
+                onPressed: () => auth.signOut(),
                 child: const Text('Se déconnecter'),
               ),
             ],
@@ -226,9 +240,7 @@ class ErrorPage extends StatelessWidget {
   }
 }
 
-// --------------------------------------------------
 // LOGIN
-// --------------------------------------------------
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -250,9 +262,7 @@ class _LoginPageState extends State<LoginPage> {
     final password = passwordController.text;
 
     if (email.isEmpty || password.isEmpty) {
-      setState(() {
-        error = 'Veuillez saisir votre email et mot de passe.';
-      });
+      setState(() => error = 'Veuillez saisir votre email et mot de passe.');
       return;
     }
 
@@ -261,43 +271,43 @@ class _LoginPageState extends State<LoginPage> {
       error = null;
     });
 
-    String? loginError;
-
     try {
       final result = await auth.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
+      final user = result.user;
+      if (user == null) throw Exception('Utilisateur Firebase introuvable.');
 
-      final manager = await db
-          .collection('managers')
-          .doc(result.user!.uid)
-          .get();
-
-      if (!manager.exists || manager.data()?['active'] != true) {
-        await auth.signOut();
-        loginError = 'Compte non autorisé.';
-      }
+      debugPrint('========== YAMINA LOGIN ==========');
+      debugPrint('EMAIL: ${user.email}');
+      debugPrint('UID: ${user.uid}');
+      debugPrint('PROJECT: ${Firebase.app().options.projectId}');
+      debugPrint('==================================');
+      // AuthGate prend le relais. Ne pas appeler signOut ici.
     } on FirebaseAuthException catch (e) {
-      if (e.code == 'user-not-found' ||
-          e.code == 'wrong-password' ||
-          e.code == 'invalid-credential') {
-        loginError = 'Email ou mot de passe incorrect.';
-      } else if (e.code == 'invalid-email') {
-        loginError = 'Adresse email invalide.';
-      } else {
-        loginError = e.message ?? 'Erreur de connexion.';
-      }
+      debugPrint('AUTH ERROR: ${e.code} ${e.message}');
+      if (!mounted) return;
+      setState(() {
+        if (e.code == 'user-not-found' ||
+            e.code == 'wrong-password' ||
+            e.code == 'invalid-credential') {
+          error = 'Email ou mot de passe incorrect.';
+        } else if (e.code == 'invalid-email') {
+          error = 'Adresse email invalide.';
+        } else if (e.code == 'network-request-failed') {
+          error = 'Vérifiez votre connexion Internet.';
+        } else {
+          error = 'Erreur Firebase : ${e.code}';
+        }
+      });
     } catch (e) {
-      loginError = e.toString().replaceFirst('Exception: ', '');
+      debugPrint('LOGIN ERROR: $e');
+      if (!mounted) return;
+      setState(() => error = 'Erreur : $e');
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
-
-    if (!mounted) return;
-
-    setState(() {
-      loading = false;
-      error = loginError;
-    });
   }
 
   @override
@@ -346,43 +356,35 @@ class _LoginPageState extends State<LoginPage> {
                         ),
                       ],
                     ),
-                    child: const Icon(
-                      Icons.cake_outlined,
-                      size: 48,
-                      color: brown,
-                    ),
+                    child: const Icon(Icons.cake_outlined,
+                        size: 48, color: brown),
                   ),
                   const SizedBox(height: 22),
-                  const Text(
-                    'YAMINA',
-                    style: TextStyle(
-                      fontSize: 31,
-                      fontWeight: FontWeight.w800,
-                      color: dark,
-                      letterSpacing: 3,
-                    ),
-                  ),
-                  const Text(
-                    'MANAGER · SWEET BOUTIQUE',
-                    style: TextStyle(
-                      color: brown,
-                      fontSize: 11,
-                      letterSpacing: 2,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  const Text('YAMINA',
+                      style: TextStyle(
+                        fontSize: 31,
+                        fontWeight: FontWeight.w800,
+                        color: dark,
+                        letterSpacing: 3,
+                      )),
+                  const Text('MANAGER · SWEET BOUTIQUE',
+                      style: TextStyle(
+                        color: brown,
+                        fontSize: 11,
+                        letterSpacing: 2,
+                        fontWeight: FontWeight.w600,
+                      )),
                   const SizedBox(height: 9),
-                  const Text(
-                    'La douceur commence ici ♡',
-                    style: TextStyle(
-                      color: Color(0xFF96745B),
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
+                  const Text('La douceur commence ici ♡',
+                      style: TextStyle(
+                        color: brown,
+                        fontStyle: FontStyle.italic,
+                      )),
                   const SizedBox(height: 40),
                   TextField(
                     controller: emailController,
                     keyboardType: TextInputType.emailAddress,
+                    autocorrect: false,
                     decoration: const InputDecoration(
                       labelText: 'Adresse email',
                       prefixIcon: Icon(Icons.email_outlined),
@@ -396,23 +398,18 @@ class _LoginPageState extends State<LoginPage> {
                       labelText: 'Mot de passe',
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
-                        onPressed: () {
-                          setState(() {
-                            hidePassword = !hidePassword;
-                          });
-                        },
-                        icon: Icon(
-                          hidePassword
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
+                        onPressed: () =>
+                            setState(() => hidePassword = !hidePassword),
+                        icon: Icon(hidePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined),
                       ),
                     ),
                     onSubmitted: (_) => login(),
                   ),
                   if (error != null) ...[
                     const SizedBox(height: 14),
-                    Text(
+                    SelectableText(
                       error!,
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.red),
@@ -440,12 +437,8 @@ class _LoginPageState extends State<LoginPage> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Text(
-                              'Se connecter',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
+                          : const Text('Se connecter',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
                   ),
                 ],
@@ -458,9 +451,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 }
 
-// --------------------------------------------------
 // PRODUCT MODEL
-// --------------------------------------------------
 
 class Product {
   final String id;
@@ -482,10 +473,8 @@ class Product {
   });
 
   factory Product.fromDocument(
-    QueryDocumentSnapshot<Map<String, dynamic>> doc,
-  ) {
+      QueryDocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data();
-
     return Product(
       id: doc.id,
       name: (data['name'] ?? '').toString(),
@@ -498,16 +487,13 @@ class Product {
   }
 }
 
-// --------------------------------------------------
 // DASHBOARD
-// --------------------------------------------------
 
 class DashboardPage extends StatelessWidget {
   const DashboardPage({super.key});
 
   void showMessage(BuildContext context, String message) {
     if (!context.mounted) return;
-
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
@@ -517,18 +503,14 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  Future<void> openProductForm(
-    BuildContext context, {
-    Product? product,
-  }) async {
+  Future<void> openProductForm(BuildContext context,
+      {Product? product}) async {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => ProductFormDialog(product: product),
     );
-
     if (!context.mounted) return;
-
     if (saved == true) {
       showMessage(
         context,
@@ -539,41 +521,26 @@ class DashboardPage extends StatelessWidget {
     }
   }
 
-  Future<void> toggleProduct(
-    BuildContext context,
-    Product product,
-  ) async {
+  Future<void> toggleProduct(BuildContext context, Product product) async {
     try {
       await db.collection('products').doc(product.id).update({
         'available': !product.available,
         'updatedAt': FieldValue.serverTimestamp(),
       });
-
       if (!context.mounted) return;
-
-      showMessage(
-        context,
-        product.available
-            ? 'Produit masqué.'
-            : 'Produit publié.',
-      );
+      showMessage(context, product.available ? 'Produit masqué.' : 'Produit publié.');
     } catch (e) {
       if (!context.mounted) return;
       showMessage(context, 'Erreur : $e');
     }
   }
 
-  Future<void> deleteProduct(
-    BuildContext context,
-    Product product,
-  ) async {
+  Future<void> deleteProduct(BuildContext context, Product product) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Supprimer le produit ?'),
-        content: Text(
-          'Voulez-vous supprimer « ${product.name} » ?',
-        ),
+        content: Text('Voulez-vous supprimer « ${product.name} » ?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -581,20 +548,15 @@ class DashboardPage extends StatelessWidget {
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text(
-              'Supprimer',
-              style: TextStyle(color: Colors.red),
-            ),
+            child: const Text('Supprimer',
+                style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
     );
-
     if (confirm != true) return;
-
     try {
       await db.collection('products').doc(product.id).delete();
-
       if (!context.mounted) return;
       showMessage(context, 'Produit supprimé.');
     } catch (e) {
@@ -611,23 +573,19 @@ class DashboardPage extends StatelessWidget {
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'YAMINA',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 19,
-                letterSpacing: 1.5,
-                color: dark,
-              ),
-            ),
-            Text(
-              'SWEET BOUTIQUE MANAGER',
-              style: TextStyle(
-                fontSize: 9,
-                letterSpacing: 1.2,
-                color: brown,
-              ),
-            ),
+            Text('YAMINA',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 19,
+                  letterSpacing: 1.5,
+                  color: dark,
+                )),
+            Text('SWEET BOUTIQUE MANAGER',
+                style: TextStyle(
+                  fontSize: 9,
+                  letterSpacing: 1.2,
+                  color: brown,
+                )),
           ],
         ),
         actions: [
@@ -645,10 +603,8 @@ class DashboardPage extends StatelessWidget {
         elevation: 5,
         onPressed: () => openProductForm(context),
         icon: const Icon(Icons.add_rounded),
-        label: const Text(
-          'Ajouter un produit',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+        label: const Text('Ajouter un produit',
+            style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       body: SafeArea(
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -665,202 +621,142 @@ class DashboardPage extends StatelessWidget {
                 ),
               );
             }
-
             if (!snapshot.hasData) {
               return const Center(
-                child: CircularProgressIndicator(color: brown),
-              );
+                  child: CircularProgressIndicator(color: brown));
             }
 
-            final products = snapshot.data!.docs
-                .map(Product.fromDocument)
-                .toList();
-
-            products.sort(
-              (a, b) => a.name.toLowerCase().compareTo(
-                    b.name.toLowerCase(),
-                  ),
-            );
+            final products =
+                snapshot.data!.docs.map(Product.fromDocument).toList()
+                  ..sort((a, b) =>
+                      a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
             final total = products.length;
-            final published =
-                products.where((p) => p.available).length;
+            final published = products.where((p) => p.available).length;
             final hidden = total - published;
 
-            return Column(
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
               children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xFFEEDCC9),
+                        Color(0xFFF8EDE4),
+                        Color(0xFFEAD7CA),
+                      ],
+                    ),
+                  ),
+                  child: Stack(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(24),
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color(0xFFEEDCC9),
-                              Color(0xFFF8EDE4),
-                              Color(0xFFEAD7CA),
-                            ],
-                          ),
-                        ),
-                        child: Stack(
-                          children: [
-                            Positioned(
-                              right: 0,
-                              bottom: 0,
-                              child: Icon(
-                                Icons.auto_awesome,
-                                size: 55,
-                                color: brown.withOpacity(0.16),
-                              ),
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'BONJOUR ! ♡',
-                                  style: TextStyle(
-                                    color: brown,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 2,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                const Text(
-                                  'Bienvenue chez Yamina',
-                                  style: TextStyle(
-                                    color: dark,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 23,
-                                  ),
-                                ),
-                                const SizedBox(height: 7),
-                                Text(
-                                  'Votre boutique, votre passion, votre douceur.',
-                                  style: TextStyle(
-                                    color: dark.withOpacity(0.72),
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: Icon(Icons.auto_awesome,
+                            size: 55, color: brown.withOpacity(0.16)),
                       ),
-                      const SizedBox(height: 20),
-                      const Text(
-                        'Vue d’ensemble',
-                        style: TextStyle(
-                          color: dark,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          statCard(
-                            'Total',
-                            total,
-                            Icons.inventory_2_outlined,
-                            const Color(0xFFEADCCD),
-                          ),
-                          const SizedBox(width: 9),
-                          statCard(
-                            'Publiés',
-                            published,
-                            Icons.check_circle_outline,
-                            const Color(0xFFE3EDE1),
-                          ),
-                          const SizedBox(width: 9),
-                          statCard(
-                            'Masqués',
-                            hidden,
-                            Icons.visibility_off_outlined,
-                            const Color(0xFFF4E5DF),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Mes créations',
-                            style: TextStyle(
-                              color: dark,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 19,
-                            ),
-                          ),
-                          Text(
-                            '$total produits',
-                            style: const TextStyle(
-                              color: brown,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      if (products.isEmpty)
-                        Container(
-                          padding: const EdgeInsets.all(30),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Column(
-                            children: [
-                              Icon(
-                                Icons.cake_outlined,
-                                size: 48,
+                          const Text('BONJOUR ! ♡',
+                              style: TextStyle(
                                 color: brown,
-                              ),
-                              SizedBox(height: 12),
-                              Text(
-                                'Vos créations apparaîtront ici.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(color: dark),
-                              ),
-                              SizedBox(height: 5),
-                              Text(
-                                'Ajoutez votre premier produit ♡',
-                                style: TextStyle(
-                                  color: brown,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        ...products.map(
-                          (product) => ProductCard(
-                            product: product,
-                            onEdit: () => openProductForm(
-                              context,
-                              product: product,
-                            ),
-                            onToggle: () => toggleProduct(
-                              context,
-                              product,
-                            ),
-                            onDelete: () => deleteProduct(
-                              context,
-                              product,
-                            ),
-                          ),
-                        ),
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 2,
+                                fontSize: 11,
+                              )),
+                          const SizedBox(height: 8),
+                          const Text('Bienvenue chez Yamina',
+                              style: TextStyle(
+                                color: dark,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 23,
+                              )),
+                          const SizedBox(height: 7),
+                          Text('Votre boutique, votre passion, votre douceur.',
+                              style: TextStyle(
+                                color: dark.withOpacity(0.72),
+                                fontSize: 12,
+                              )),
+                        ],
+                      ),
                     ],
                   ),
                 ),
+                const SizedBox(height: 20),
+                const Text('Vue d’ensemble',
+                    style: TextStyle(
+                      color: dark,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    )),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    statCard('Total', total, Icons.inventory_2_outlined,
+                        const Color(0xFFEADCCD)),
+                    const SizedBox(width: 9),
+                    statCard('Publiés', published, Icons.check_circle_outline,
+                        const Color(0xFFE3EDE1)),
+                    const SizedBox(width: 9),
+                    statCard('Masqués', hidden, Icons.visibility_off_outlined,
+                        const Color(0xFFF4E5DF)),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Mes créations',
+                        style: TextStyle(
+                          color: dark,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 19,
+                        )),
+                    Text('$total produits',
+                        style: const TextStyle(
+                          color: brown,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        )),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (products.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(30),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Column(
+                      children: [
+                        Icon(Icons.cake_outlined, size: 48, color: brown),
+                        SizedBox(height: 12),
+                        Text('Vos créations apparaîtront ici.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: dark)),
+                        SizedBox(height: 5),
+                        Text('Ajoutez votre premier produit ♡',
+                            style: TextStyle(color: brown, fontSize: 12)),
+                      ],
+                    ),
+                  )
+                else
+                  ...products.map(
+                    (product) => ProductCard(
+                      product: product,
+                      onEdit: () =>
+                          openProductForm(context, product: product),
+                      onToggle: () => toggleProduct(context, product),
+                      onDelete: () => deleteProduct(context, product),
+                    ),
+                  ),
               ],
             );
           },
@@ -870,18 +766,10 @@ class DashboardPage extends StatelessWidget {
   }
 }
 
-Widget statCard(
-  String title,
-  int value,
-  IconData icon,
-  Color tint,
-) {
+Widget statCard(String title, int value, IconData icon, Color tint) {
   return Expanded(
     child: Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 10,
-        vertical: 14,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(17),
@@ -900,31 +788,22 @@ Widget statCard(
             child: Icon(icon, color: brown, size: 19),
           ),
           const SizedBox(height: 10),
-          Text(
-            '$value',
-            style: const TextStyle(
-              color: dark,
-              fontSize: 23,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          Text(
-            title,
-            maxLines: 1,
-            style: const TextStyle(
-              color: brown,
-              fontSize: 10,
-            ),
-          ),
+          Text('$value',
+              style: const TextStyle(
+                color: dark,
+                fontSize: 23,
+                fontWeight: FontWeight.w800,
+              )),
+          Text(title,
+              maxLines: 1,
+              style: const TextStyle(color: brown, fontSize: 10)),
         ],
       ),
     ),
   );
 }
 
-// --------------------------------------------------
 // PRODUCT CARD
-// --------------------------------------------------
 
 class ProductCard extends StatelessWidget {
   final Product product;
@@ -966,18 +845,13 @@ class ProductCard extends StatelessWidget {
               height: 76,
               color: const Color(0xFFF8F0E9),
               child: product.imageUrl.isEmpty
-                  ? const Icon(
-                      Icons.cake_outlined,
-                      color: brown,
-                      size: 30,
-                    )
+                  ? const Icon(Icons.cake_outlined, color: brown, size: 30)
                   : Image.network(
                       product.imageUrl,
                       fit: BoxFit.contain,
                       errorBuilder: (_, __, ___) => const Icon(
-                        Icons.broken_image_outlined,
-                        color: brown,
-                      ),
+                          Icons.broken_image_outlined,
+                          color: brown),
                     ),
             ),
           ),
@@ -986,35 +860,27 @@ class ProductCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  product.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: dark,
-                    fontSize: 14,
-                  ),
-                ),
+                Text(product.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: dark,
+                      fontSize: 14,
+                    )),
                 const SizedBox(height: 4),
-                Text(
-                  product.category,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.black54,
-                    fontSize: 11,
-                  ),
-                ),
+                Text(product.category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        const TextStyle(color: Colors.black54, fontSize: 11)),
                 const SizedBox(height: 5),
-                Text(
-                  '${product.price.toStringAsFixed(0)} DA',
-                  style: const TextStyle(
-                    color: brown,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
-                  ),
-                ),
+                Text('${product.price.toStringAsFixed(0)} DA',
+                    style: const TextStyle(
+                      color: brown,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                    )),
                 const SizedBox(height: 5),
                 Row(
                   children: [
@@ -1023,30 +889,23 @@ class ProductCard extends StatelessWidget {
                           ? Icons.circle
                           : Icons.circle_outlined,
                       size: 8,
-                      color: product.available
-                          ? Colors.green
-                          : Colors.orange,
+                      color: product.available ? Colors.green : Colors.orange,
                     ),
                     const SizedBox(width: 5),
-                    Text(
-                      product.available ? 'Publié' : 'Masqué',
-                      style: TextStyle(
-                        color: product.available
-                            ? Colors.green.shade700
-                            : Colors.orange.shade800,
-                        fontSize: 10,
-                      ),
-                    ),
+                    Text(product.available ? 'Publié' : 'Masqué',
+                        style: TextStyle(
+                          color: product.available
+                              ? Colors.green.shade700
+                              : Colors.orange.shade800,
+                          fontSize: 10,
+                        )),
                   ],
                 ),
               ],
             ),
           ),
           PopupMenuButton<String>(
-            icon: const Icon(
-              Icons.more_vert,
-              color: brown,
-            ),
+            icon: const Icon(Icons.more_vert, color: brown),
             onSelected: (value) {
               if (value == 'edit') onEdit();
               if (value == 'toggle') onToggle();
@@ -1074,9 +933,7 @@ class ProductCard extends StatelessWidget {
                       size: 19,
                     ),
                     const SizedBox(width: 10),
-                    Text(
-                      product.available ? 'Masquer' : 'Publier',
-                    ),
+                    Text(product.available ? 'Masquer' : 'Publier'),
                   ],
                 ),
               ),
@@ -1084,16 +941,10 @@ class ProductCard extends StatelessWidget {
                 value: 'delete',
                 child: Row(
                   children: [
-                    Icon(
-                      Icons.delete_outline,
-                      color: Colors.red,
-                      size: 19,
-                    ),
+                    Icon(Icons.delete_outline, color: Colors.red, size: 19),
                     SizedBox(width: 10),
-                    Text(
-                      'Supprimer',
-                      style: TextStyle(color: Colors.red),
-                    ),
+                    Text('Supprimer',
+                        style: TextStyle(color: Colors.red)),
                   ],
                 ),
               ),
@@ -1105,35 +956,25 @@ class ProductCard extends StatelessWidget {
   }
 }
 
-// --------------------------------------------------
-// PRODUCT FORM DIALOG
-// --------------------------------------------------
+// PRODUCT FORM
 
 class ProductFormDialog extends StatefulWidget {
   final Product? product;
-
-  const ProductFormDialog({
-    super.key,
-    this.product,
-  });
+  const ProductFormDialog({super.key, this.product});
 
   @override
-  State<ProductFormDialog> createState() =>
-      _ProductFormDialogState();
+  State<ProductFormDialog> createState() => _ProductFormDialogState();
 }
 
 class _ProductFormDialogState extends State<ProductFormDialog> {
   final formKey = GlobalKey<FormState>();
-
   late final TextEditingController nameController;
   late final TextEditingController descriptionController;
   late final TextEditingController priceController;
 
   late String selectedCategory;
-
   String imageUrl = '';
   XFile? selectedImage;
-
   bool saving = false;
   bool uploading = false;
   String? formError;
@@ -1141,25 +982,14 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
   @override
   void initState() {
     super.initState();
-
     final product = widget.product;
-
-    nameController = TextEditingController(
-      text: product?.name ?? '',
-    );
-
-    descriptionController = TextEditingController(
-      text: product?.description ?? '',
-    );
-
+    nameController = TextEditingController(text: product?.name ?? '');
+    descriptionController =
+        TextEditingController(text: product?.description ?? '');
     priceController = TextEditingController(
-      text: product == null
-          ? ''
-          : product.price.toStringAsFixed(0),
+      text: product == null ? '' : product.price.toStringAsFixed(0),
     );
-
     imageUrl = product?.imageUrl ?? '';
-
     selectedCategory = categories.contains(product?.category)
         ? product!.category
         : categories.first;
@@ -1177,73 +1007,47 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     final uri = Uri.parse(
       'https://api.cloudinary.com/v1_1/$cloudName/image/upload',
     );
-
     final request = http.MultipartRequest('POST', uri)
       ..fields['upload_preset'] = uploadPreset
-      ..files.add(
-        await http.MultipartFile.fromPath('file', image.path),
-      );
+      ..files.add(await http.MultipartFile.fromPath('file', image.path));
 
-    final response = await request.send().timeout(
-      const Duration(seconds: 90),
-    );
-
+    final response =
+        await request.send().timeout(const Duration(seconds: 90));
     final responseText = await response.stream.bytesToString();
 
-    if (response.statusCode < 200 ||
-        response.statusCode >= 300) {
-      throw Exception(
-        'Échec du téléchargement de la photo.',
-      );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Échec du téléchargement de la photo: $responseText');
     }
 
-    final data = jsonDecode(responseText)
-        as Map<String, dynamic>;
-
+    final data = jsonDecode(responseText) as Map<String, dynamic>;
     final secureUrl = data['secure_url']?.toString();
-
     if (secureUrl == null || secureUrl.isEmpty) {
-      throw Exception(
-        'Cloudinary n’a pas retourné l’adresse de la photo.',
-      );
+      throw Exception('Cloudinary n’a pas retourné l’adresse de la photo.');
     }
-
     return secureUrl;
   }
 
   Future<void> chooseImage() async {
     if (saving) return;
-
     try {
-      final picker = ImagePicker();
-
-      final image = await picker.pickImage(
+      final image = await ImagePicker().pickImage(
         source: ImageSource.gallery,
         imageQuality: 85,
         maxWidth: 1600,
       );
-
-      if (!mounted) return;
-
-      if (image != null) {
-        setState(() {
-          selectedImage = image;
-          formError = null;
-        });
-      }
+      if (!mounted || image == null) return;
+      setState(() {
+        selectedImage = image;
+        formError = null;
+      });
     } catch (e) {
       if (!mounted) return;
-
-      setState(() {
-        formError = 'Impossible de sélectionner cette image.';
-      });
+      setState(() => formError = 'Impossible de sélectionner cette image: $e');
     }
   }
 
   Future<void> saveProduct() async {
-    if (saving) return;
-
-    if (!formKey.currentState!.validate()) return;
+    if (saving || !formKey.currentState!.validate()) return;
 
     setState(() {
       saving = true;
@@ -1253,27 +1057,15 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
     try {
       final name = nameController.text.trim();
       final description = descriptionController.text.trim();
-
       final price = double.parse(
         priceController.text.trim().replaceAll(',', '.'),
       );
 
       if (selectedImage != null) {
+        setState(() => uploading = true);
+        imageUrl = await uploadImage(selectedImage!);
         if (!mounted) return;
-
-        setState(() {
-          uploading = true;
-        });
-
-        final uploadedUrl = await uploadImage(selectedImage!);
-
-        if (!mounted) return;
-
-        imageUrl = uploadedUrl;
-
-        setState(() {
-          uploading = false;
-        });
+        setState(() => uploading = false);
       }
 
       final data = <String, dynamic>{
@@ -1287,20 +1079,16 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       };
 
       if (widget.product == null) {
+        data['createdAt'] = FieldValue.serverTimestamp();
         await db.collection('products').add(data);
       } else {
-        await db
-            .collection('products')
-            .doc(widget.product!.id)
-            .update(data);
+        await db.collection('products').doc(widget.product!.id).update(data);
       }
 
       if (!mounted) return;
-
       Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
-
       setState(() {
         saving = false;
         uploading = false;
@@ -1333,17 +1121,12 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                 color: palePink,
                 borderRadius: BorderRadius.circular(13),
               ),
-              child: const Icon(
-                Icons.cake_outlined,
-                color: brown,
-              ),
+              child: const Icon(Icons.cake_outlined, color: brown),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                isEditing
-                    ? 'Modifier le produit'
-                    : 'Nouvelle création',
+                isEditing ? 'Modifier le produit' : 'Nouvelle création',
                 style: const TextStyle(
                   color: dark,
                   fontSize: 18,
@@ -1362,14 +1145,12 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Les informations du produit',
-                    style: TextStyle(
-                      color: brown,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  const Text('Les informations du produit',
+                      style: TextStyle(
+                        color: brown,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      )),
                   const SizedBox(height: 13),
                   TextFormField(
                     controller: nameController,
@@ -1378,12 +1159,10 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                       labelText: 'Nom du produit',
                       prefixIcon: Icon(Icons.cake_outlined),
                     ),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Saisissez le nom du produit.';
-                      }
-                      return null;
-                    },
+                    validator: (value) =>
+                        value == null || value.trim().isEmpty
+                            ? 'Saisissez le nom du produit.'
+                            : null,
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
@@ -1393,23 +1172,19 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                       labelText: 'Catégorie',
                       prefixIcon: Icon(Icons.category_outlined),
                     ),
-                    items: categories.map((category) {
-                      return DropdownMenuItem<String>(
-                        value: category,
-                        child: Text(
-                          category,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                    }).toList(),
+                    items: categories
+                        .map((category) => DropdownMenuItem<String>(
+                              value: category,
+                              child: Text(category,
+                                  overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
                     onChanged: saving
                         ? null
                         : (value) {
-                            if (value == null) return;
-
-                            setState(() {
-                              selectedCategory = value;
-                            });
+                            if (value != null) {
+                              setState(() => selectedCategory = value);
+                            }
                           },
                   ),
                   const SizedBox(height: 12),
@@ -1426,9 +1201,8 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: priceController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(
                       labelText: 'Prix (DA)',
                       prefixIcon: Icon(Icons.payments_outlined),
@@ -1437,23 +1211,19 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                       final price = double.tryParse(
                         (value ?? '').trim().replaceAll(',', '.'),
                       );
-
                       if (price == null || price < 0) {
                         return 'Saisissez un prix valide.';
                       }
-
                       return null;
                     },
                   ),
                   const SizedBox(height: 18),
-                  const Text(
-                    'Photo du produit',
-                    style: TextStyle(
-                      color: brown,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12,
-                    ),
-                  ),
+                  const Text('Photo du produit',
+                      style: TextStyle(
+                        color: brown,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      )),
                   const SizedBox(height: 9),
                   Container(
                     height: 155,
@@ -1461,9 +1231,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     decoration: BoxDecoration(
                       color: const Color(0xFFF6EDE5),
                       borderRadius: BorderRadius.circular(17),
-                      border: Border.all(
-                        color: const Color(0xFFEADCCD),
-                      ),
+                      border: Border.all(color: const Color(0xFFEADCCD)),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: selectedImage != null
@@ -1480,8 +1248,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                             ? Image.network(
                                 imageUrl,
                                 fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) =>
-                                    const Icon(
+                                errorBuilder: (_, __, ___) => const Icon(
                                   Icons.broken_image_outlined,
                                   color: brown,
                                   size: 35,
@@ -1490,19 +1257,14 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                             : const Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(
-                                    Icons.add_photo_alternate_outlined,
-                                    size: 40,
-                                    color: brown,
-                                  ),
+                                  Icon(Icons.add_photo_alternate_outlined,
+                                      size: 40, color: brown),
                                   SizedBox(height: 8),
-                                  Text(
-                                    'Ajoutez une belle photo',
-                                    style: TextStyle(
-                                      color: brown,
-                                      fontSize: 12,
-                                    ),
-                                  ),
+                                  Text('Ajoutez une belle photo',
+                                      style: TextStyle(
+                                        color: brown,
+                                        fontSize: 12,
+                                      )),
                                 ],
                               ),
                   ),
@@ -1521,24 +1283,15 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     const SizedBox(height: 12),
                     const LinearProgressIndicator(color: brown),
                     const SizedBox(height: 5),
-                    const Text(
-                      'Téléchargement de la photo...',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: brown,
-                        fontSize: 11,
-                      ),
-                    ),
+                    const Text('Téléchargement de la photo...',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: brown, fontSize: 11)),
                   ],
                   if (formError != null) ...[
                     const SizedBox(height: 12),
-                    Text(
-                      formError!,
-                      style: const TextStyle(
-                        color: Colors.red,
-                        fontSize: 12,
-                      ),
-                    ),
+                    SelectableText(formError!,
+                        style:
+                            const TextStyle(color: Colors.red, fontSize: 12)),
                   ],
                 ],
               ),
@@ -1547,13 +1300,9 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
         ),
         actions: [
           TextButton(
-            onPressed: saving
-                ? null
-                : () => Navigator.of(context).pop(false),
-            child: const Text(
-              'Annuler',
-              style: TextStyle(color: brown),
-            ),
+            onPressed:
+                saving ? null : () => Navigator.of(context).pop(false),
+            child: const Text('Annuler', style: TextStyle(color: brown)),
           ),
           FilledButton.icon(
             onPressed: saving ? null : saveProduct,
@@ -1567,16 +1316,11 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                     ),
                   )
                 : const Icon(Icons.check_rounded, size: 18),
-            label: Text(
-              saving ? 'Enregistrement...' : 'Enregistrer',
-            ),
+            label: Text(saving ? 'Enregistrement...' : 'Enregistrer'),
             style: FilledButton.styleFrom(
               backgroundColor: brown,
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 12,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             ),
           ),
         ],
